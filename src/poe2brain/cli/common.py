@@ -135,9 +135,9 @@ def _attach_cli_runtime_notices(payload: dict[str, Any]) -> dict[str, Any]:
             {
                 "code": "game_realm_unset",
                 "message": (
-                    "Game realm is unset. Ask whether the player plays 国服 (cn) or "
-                    "国际服 (international), then call poe2_init "
-                    "(or `poe2 init <cn|international>`)."
+                    "Game realm is unset. Ask whether the player plays 国服 (cn), "
+                    "台服 (tw) or 国际服 (international), then call poe2_init "
+                    "(or `poe2 init <cn|tw|international>`)."
                 ),
                 "action": "poe2_init",
             }
@@ -356,7 +356,7 @@ def _read_item_input(
 
 def _prompt_realm() -> GameRealm:
     return typer.prompt(
-        "选择游戏服务器 / Choose your game realm [cn = 国服, international = 国际服]",
+        "选择游戏服务器 / Choose your game realm [cn = 国服, tw = 台服, international = 国际服]",
         type=GameRealm,
         err=True,
     )

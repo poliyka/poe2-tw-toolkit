@@ -257,7 +257,7 @@ def get_mcp_server(profile: str | None = None) -> Any:
             f"League defaults to {DEFAULT_LEAGUE}. Unless specified, slots default to main "
             "and boolean flags to false. Use corrupted=any for both states on capped gear. "
             "Honor any `_runtime_notices` on tool results (e.g. unset game_realm -> ask "
-            "国服/国际服 and call poe2_init; patch_outdated -> warn before quoting stats). "
+            "国服/台服/国际服 and call poe2_init; patch_outdated -> warn before quoting stats). "
             "For Chinese replies use `names_zh` and verify game terms via "
             "poe2_search_knowledge (`metadata.locales`). "
             "For ru, ko and ja use `names_i18n` for entity names. Prose stays English. "
@@ -722,9 +722,9 @@ def collect_runtime_notices() -> list[dict[str, Any]]:
             {
                 "code": "game_realm_unset",
                 "message": (
-                    "Game realm is unset. Ask whether the player plays 国服 (cn) or "
-                    "国际服 (international), then call poe2_init "
-                    "(or `poe2 init <cn|international>`)."
+                    "Game realm is unset. Ask whether the player plays 国服 (cn), "
+                    "台服 (tw) or 国际服 (international), then call poe2_init "
+                    "(or `poe2 init <cn|tw|international>`)."
                 ),
                 "action": "poe2_init",
             }

@@ -19,7 +19,12 @@ from poe2brain.config import (
     DEFAULT_LEAGUE,
     GGG_TRADE2_BASE_URL,
     GGG_TRADE2_WEB_BASE_URL,
+    TW_TRADE2_BASE_URL,
+    TW_TRADE2_WEB_BASE_URL,
+    get_trade2_base_url,
+    get_trade2_web_base_url,
     normalize_league_name,
+    tw_trade_league,
 )
 from poe2brain.http import (
     GGGRateLimiter,
@@ -66,10 +71,11 @@ def build_trade_url(
     league: str,
     query_id: str,
     *,
-    web_base_url: str = GGG_TRADE2_WEB_BASE_URL,
+    web_base_url: str | None = None,
 ) -> str:
     enc_league = quote(league, safe="")
-    return f"{web_base_url.rstrip('/')}/{enc_league}/{query_id}"
+    base = web_base_url or get_trade2_web_base_url()
+    return f"{base.rstrip('/')}/{enc_league}/{query_id}"
 
 
 def extract_rune_sockets(item_obj: Mapping[str, Any]) -> int:
@@ -620,8 +626,9 @@ class Trade2Client:
         economy: EconomyService | None = None,
         cache_dir: Path | None = None,
         static_ttl_seconds: float = DEFAULT_TRADE2_STATIC_TTL_SECONDS,
-        base_url: str = GGG_TRADE2_BASE_URL,
-        web_base_url: str = GGG_TRADE2_WEB_BASE_URL,
+        base_url: str | None = None,
+        web_base_url: str | None = None,
+        data_base_url: str | None = None,
         now_fn: Callable[[], float] = time.time,
     ) -> None:
         self._owns_client = http_client is None
@@ -630,9 +637,99 @@ class Trade2Client:
         self._economy = economy or EconomyService(client=self.http_client)
         self.cache_dir = cache_dir
         self.static_ttl_seconds = static_ttl_seconds
-        self.base_url = base_url.rstrip("/")
-        self.web_base_url = web_base_url.rstrip("/")
+        self.base_url = (base_url or get_trade2_base_url()).rstrip("/")
+        self.is_tw = self.base_url == TW_TRADE2_BASE_URL
+        self.web_base_url = (
+            web_base_url or (TW_TRADE2_WEB_BASE_URL if self.is_tw else GGG_TRADE2_WEB_BASE_URL)
+        ).rstrip("/")
+        # Taiwan serves the same stat/item/static ids with zh-TW text. Read the English
+        # international tables so stat matching and query building keep working; only the
+        # league list and live search/fetch/exchange go to pathofexile.tw.
+        self.data_base_url = (
+            data_base_url or (GGG_TRADE2_BASE_URL if self.is_tw else self.base_url)
+        ).rstrip("/")
         self._now_fn = now_fn
+        self._tw_index: tuple[set[str], set[str], dict[str, str]] | None = None
+        self._tw_translator: Any = None
+
+    def _tw_item_index(self) -> tuple[set[str], set[str], dict[str, str]] | None:
+        """zh-TW base/unique names accepted by pathofexile.tw (cached `/data/items`)."""
+        if self._tw_index is None:
+            from poe2brain.trade.tw_realm import build_tw_item_index
+
+            try:
+                raw = get_cached_json(
+                    f"{self.base_url}/data/items",
+                    ttl_seconds=self.static_ttl_seconds,
+                    cache_dir=self.cache_dir,
+                    client=self.http_client,
+                    allow_stale_on_error=True,
+                    now_fn=self._now_fn,
+                )
+            except (httpx.HTTPError, OSError, ValueError):
+                return None
+            groups = raw.get("result", []) if isinstance(raw, Mapping) else []
+            self._tw_index = build_tw_item_index([g for g in groups if isinstance(g, Mapping)])
+        return self._tw_index
+
+    def tw_translator(self) -> Any:
+        """Lazily built zh-TW -> English item translator (None when stats are unavailable)."""
+        if self._tw_translator is None:
+            from poe2brain.trade.tw_realm import TwItemTranslator
+
+            try:
+                stats = self.get_static_data("stats")
+            except (httpx.HTTPError, OSError, ValueError):
+                return None
+            self._tw_translator = TwItemTranslator.from_stats_payload(
+                [g for g in stats if isinstance(g, Mapping)]
+            )
+        return self._tw_translator
+
+    def english_item(self, item_obj: Mapping[str, Any]) -> tuple[Mapping[str, Any], int | None]:
+        """Return `item_obj` in English plus its untranslated mod count (None: not translated).
+
+        pathofexile.tw listings are zh-TW only; other realms already return English items.
+        """
+        if not self.is_tw:
+            return item_obj, None
+        translator = self.tw_translator()
+        if translator is None:
+            return item_obj, None
+        return translator.translate(item_obj)
+
+    def _localize_search_body(self, body: dict[str, Any]) -> dict[str, Any]:
+        query = body.get("query")
+        if not isinstance(query, Mapping):
+            return body
+        if not self.is_tw:
+            from poe2brain.trade.tw_realm import localize_english_query
+
+            # zh-TW/zh-CN Ctrl+C pastes resolve to Chinese base/unique names; GGG wants English.
+            return {**body, "query": localize_english_query(query)}
+        from poe2brain.trade.tw_realm import localize_tw_query
+
+        index = self._tw_item_index()
+        if index is None:
+            localized = localize_tw_query(query)
+        else:
+            types, names, learned = index
+            localized = localize_tw_query(
+                query, tw_types=types, tw_names=names, learned_types=learned
+            )
+        return {**body, "query": localized}
+
+    def _market_league_or_none(self, league: str) -> str | None:
+        if not self.is_tw:
+            return None
+        try:
+            return tw_trade_league(league)
+        except ValueError:
+            return None
+
+    def market_league(self, league: str) -> str:
+        """League id as the connected trade site expects it (zh-TW ids on pathofexile.tw)."""
+        return tw_trade_league(league) if self.is_tw else league
 
     def close(self) -> None:
         if self._owns_client:
@@ -666,7 +763,8 @@ class Trade2Client:
                 f"Unknown trade2 static data endpoint {endpoint!r}; "
                 f"expected one of {sorted(STATIC_DATA_ENDPOINTS)}"
             )
-        url = f"{self.base_url}/data/{key}"
+        data_base = self.base_url if key == "leagues" else self.data_base_url
+        url = f"{data_base}/data/{key}"
         raw = get_cached_json(
             url,
             ttl_seconds=self.static_ttl_seconds,
@@ -746,8 +844,10 @@ class Trade2Client:
         )
         if can_score_publicly(body):
             body = public_budget_body(body)
+        body = self._localize_search_body(body)
         league = normalize_league_name(league)
-        url = f"{self.base_url}/search/poe2/{quote(league, safe='')}"
+        market_league = self.market_league(league)
+        url = f"{self.base_url}/search/poe2/{quote(market_league, safe='')}"
         resp = self.http_client.post_json(url, json_body=body)
         qid = str(resp.get("id") or "")
         return TradeSearchResponse(
@@ -757,7 +857,7 @@ class Trade2Client:
             total=int(resp.get("total") or 0),
             inexact=bool(resp.get("inexact", False)),
             league=league,
-            trade_url=build_trade_url(league, qid, web_base_url=self.web_base_url),
+            trade_url=build_trade_url(market_league, qid, web_base_url=self.web_base_url),
         )
 
     async def asearch(
@@ -777,8 +877,10 @@ class Trade2Client:
         )
         if can_score_publicly(body):
             body = public_budget_body(body)
+        body = self._localize_search_body(body)
         league = normalize_league_name(league)
-        url = f"{self.base_url}/search/poe2/{quote(league, safe='')}"
+        market_league = self.market_league(league)
+        url = f"{self.base_url}/search/poe2/{quote(market_league, safe='')}"
         resp = await self.http_client.apost_json(url, json_body=body)
         qid = str(resp.get("id") or "")
         return TradeSearchResponse(
@@ -788,7 +890,7 @@ class Trade2Client:
             total=int(resp.get("total") or 0),
             inexact=bool(resp.get("inexact", False)),
             league=league,
-            trade_url=build_trade_url(league, qid, web_base_url=self.web_base_url),
+            trade_url=build_trade_url(market_league, qid, web_base_url=self.web_base_url),
         )
 
     def fetch(
@@ -874,7 +976,7 @@ class Trade2Client:
         minimum: int | None = None,
     ) -> TradeExchangeResponse:
         body = self._prepare_exchange_body(have, want, status_option=status_option, minimum=minimum)
-        url = f"{self.base_url}/exchange/poe2/{quote(league, safe='')}"
+        url = f"{self.base_url}/exchange/poe2/{quote(self.market_league(league), safe='')}"
         resp = self.http_client.post_json(url, json_body=body)
         return _parse_exchange_response(resp, league=league)
 
@@ -888,7 +990,7 @@ class Trade2Client:
         minimum: int | None = None,
     ) -> TradeExchangeResponse:
         body = self._prepare_exchange_body(have, want, status_option=status_option, minimum=minimum)
-        url = f"{self.base_url}/exchange/poe2/{quote(league, safe='')}"
+        url = f"{self.base_url}/exchange/poe2/{quote(self.market_league(league), safe='')}"
         resp = await self.http_client.apost_json(url, json_body=body)
         return _parse_exchange_response(resp, league=league)
 
@@ -912,8 +1014,13 @@ class Trade2Client:
         if not isinstance(listing, Mapping) or not isinstance(item_obj, Mapping):
             return None
 
-        if item_obj.get("league") and item_obj["league"] != normalize_league_name(league):
-            return None
+        if item_obj.get("league"):
+            expected = normalize_league_name(league)
+            # pathofexile.tw tags listings with the zh-TW league id (e.g. 瓦爾克拉斯征服者).
+            if item_obj["league"] != expected and item_obj["league"] != self._market_league_or_none(
+                expected
+            ):
+                return None
 
         price = listing.get("price")
         if not isinstance(price, Mapping):
@@ -955,9 +1062,21 @@ class Trade2Client:
             account_name = f"{account_name}#{disc}"
         online = acct_obj.get("online") is not None and acct_obj.get("online") is not False
 
+        localized_name = strip_wiki_markup(str(item_obj.get("name") or "")).strip() or None
+        localized_base = strip_wiki_markup(
+            str(item_obj.get("baseType") or item_obj.get("typeLine") or "")
+        ).strip()
+        item_obj, untranslated = self.english_item(item_obj)
         parsed_item = parse_fetch_item(item_obj)
         pob_text = format_parsed_item_for_pob2(parsed_item, item_obj=item_obj)
         mod_lines = [format_mod_line_display(m) for m in parsed_item.mods]
+        localized_fields: dict[str, Any] = {}
+        if untranslated is not None:
+            localized_fields = {
+                "localized_item_name": localized_name,
+                "localized_base_type": localized_base or None,
+                "untranslated_mod_count": untranslated,
+            }
 
         return TradeListing(
             listing_id=str(raw_entry.get("id") or item_obj.get("id") or ""),
@@ -993,6 +1112,7 @@ class Trade2Client:
             ward=parsed_item.ward,
             block_chance=parsed_item.block_chance,
             spirit=parsed_item.spirit,
+            **localized_fields,
         )
 
     def parse_listings(

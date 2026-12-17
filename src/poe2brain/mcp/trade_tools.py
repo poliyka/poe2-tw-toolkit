@@ -835,9 +835,140 @@ def poe2_parse_item(item_text: str, slot: str | None = None) -> dict[str, Any]:
     return common._safe_tool_call(_run)
 
 
-def execute_price_check(
-    item_text: str, *, league: str, roll_tolerance: float, securable_only: bool, slot: str | None
+PRICE_REALM_ALIASES: dict[str, tuple[str, ...]] = {
+    "both": ("tw", "international"),
+    "all": ("tw", "international"),
+}
+
+
+def parse_price_realms(realms: Sequence[str] | str | None) -> tuple[GameRealm, ...]:
+    """`"tw,international"`, `["tw", "international"]` or `"both"` -> live-market realms."""
+    if realms is None:
+        return ()
+    raw = realms.split(",") if isinstance(realms, str) else list(realms)
+    names: list[str] = []
+    for token in raw:
+        key = str(token).strip().lower()
+        if key:
+            names.extend(PRICE_REALM_ALIASES.get(key, (key,)))
+    out: list[GameRealm] = []
+    for name in names:
+        try:
+            realm = GameRealm(name)
+        except ValueError as exc:
+            raise ValueError(
+                f"Unknown realm {name!r}: use tw, international or both."
+            ) from exc
+        if realm == GameRealm.CN:
+            raise ValueError("国服市集需登录，无法比价；请用 tw 和/或 international。")
+        if realm not in out:
+            out.append(realm)
+    return tuple(out)
+
+
+def _realm_price_summary(realm: GameRealm, data: Mapping[str, Any]) -> dict[str, Any]:
+    dist = data.get("distribution") or {}
+    listings = data.get("listings") or []
+    return {
+        "realm": realm.value,
+        "trade_url": data.get("trade_url"),
+        "total_matches": data.get("total_matches"),
+        "query_strategy": data.get("query_strategy"),
+        "estimated_exalted": data.get("estimated_exalted"),
+        "estimated_divine": data.get("estimated_divine"),
+        "min_exalted": dist.get("securable_min_exalted") or dist.get("min_exalted"),
+        "median_exalted": dist.get("securable_median_exalted") or dist.get("median_exalted"),
+        "listing_count": len(listings),
+        "cheapest_listings": [
+            {
+                "price": f"{row.get('price_amount'):g} {row.get('price_currency')}",
+                "price_exalted": row.get("price_exalted"),
+                "item_name": row.get("item_name"),
+                "base_type": row.get("base_type"),
+            }
+            for row in listings[:5]
+            if row.get("price_amount") is not None
+        ],
+    }
+
+
+def execute_price_check_realms(
+    item_text: str,
+    *,
+    realms: Sequence[GameRealm],
+    league: str,
+    roll_tolerance: float,
+    securable_only: bool,
 ) -> dict[str, Any]:
+    """Price the same paste on several live markets (e.g. 台服 and 国际服) side by side."""
+    from poe2brain.config import get_trade2_base_url, realm_override
+    from poe2brain.trade.advisor import TradeAdvisor
+    from poe2brain.trade.trade2_client import Trade2Client
+
+    require_text_for_socket_query(item_text)
+    per_realm: dict[str, Any] = {}
+    for realm in realms:
+        token = realm_override.set(realm)
+        try:
+            client = Trade2Client(
+                base_url=get_trade2_base_url(realm), economy=common._shared_economy_service()
+            )
+            advisor = TradeAdvisor(economy=common._shared_economy_service(), trade2=client)
+            try:
+                res = advisor.price_check_item(
+                    item_text,
+                    league=league,
+                    roll_tolerance=roll_tolerance,
+                    securable_only=securable_only,
+                )
+                per_realm[realm.value] = _realm_price_summary(realm, res.model_dump(mode="json"))
+            except Exception as exc:  # noqa: BLE001 - one market failing must not hide the other
+                per_realm[realm.value] = {"realm": realm.value, "error": str(exc)}
+            finally:
+                client.close()
+        finally:
+            realm_override.reset(token)
+    priced = {
+        name: row["estimated_exalted"]
+        for name, row in per_realm.items()
+        if isinstance(row.get("estimated_exalted"), (int, float))
+    }
+    comparison: dict[str, Any] = {"estimated_exalted": priced}
+    if len(priced) >= 2:
+        cheap = min(priced, key=priced.__getitem__)
+        dear = max(priced, key=priced.__getitem__)
+        comparison.update(
+            cheaper_realm=cheap,
+            ratio=round(priced[dear] / priced[cheap], 2) if priced[cheap] else None,
+        )
+    return {
+        "league": normalize_league_name(league),
+        "realms": per_realm,
+        "comparison": comparison,
+        "currency_note": (
+            "Listing prices are each market's real asking prices; Exalted/Divine conversion "
+            "uses international economy rates for every realm."
+        ),
+    }
+
+
+def execute_price_check(
+    item_text: str,
+    *,
+    league: str,
+    roll_tolerance: float,
+    securable_only: bool,
+    slot: str | None,
+    realms: Sequence[str] | str | None = None,
+) -> dict[str, Any]:
+    if parsed_realms := parse_price_realms(realms):
+        return execute_price_check_realms(
+            item_text,
+            realms=parsed_realms,
+            league=league,
+            roll_tolerance=roll_tolerance,
+            securable_only=securable_only,
+        )
     require_text_for_socket_query(item_text)
     require_live_market(league, item_text=item_text, roll_tolerance=roll_tolerance)
     res = common.get_trade_advisor().price_check_item(
@@ -888,8 +1019,9 @@ def poe2_price_check(
     roll_tolerance: float = 0.9,
     open_browser: bool = False,
     slot: str | None = None,
+    realms: str | None = None,
 ) -> dict[str, Any]:
-    """Price a paste. Set slot for PoB2 delta and verdict."""
+    """Price a paste. Set slot for PoB2 delta; realms='both' compares tw and international."""
     return common._safe_tool_call(
         lambda: execute_price_check(
             item_text,
@@ -897,8 +1029,72 @@ def poe2_price_check(
             roll_tolerance=roll_tolerance,
             securable_only=securable_only,
             slot=slot,
+            realms=realms,
         ),
         open_browser=open_browser or None,
+    )
+
+
+def execute_public_stash(
+    account: str,
+    *,
+    league: str = DEFAULT_LEAGUE,
+    max_items: int = 300,
+    slot: str | None = None,
+    top: int = 10,
+) -> dict[str, Any]:
+    """List an account's public stash tabs; with `slot`, rank items as upgrades for that build."""
+    from poe2brain.config import require_international
+    from poe2brain.trade.public_stash import build_public_stash, equippable_entries
+
+    require_international("Public stash lookup")
+    result = build_public_stash(
+        account, league=league, client=common.get_trade2_client(), max_items=max_items
+    )
+    if not slot:
+        return result
+    svc = common.get_build_service()
+    common.ensure_pob_slot_loaded(svc, slot=slot, require_existing=True)
+    ranked: list[dict[str, Any]] = []
+    for entry in equippable_entries(result):
+        try:
+            swap = svc.diff_item(entry["pob_item_text"], slot=slot)
+        except Exception as exc:  # noqa: BLE001 - skip items PoB2 cannot equip
+            entry["build_fit"] = {"error": str(exc)[:160]}
+            continue
+        data = swap.model_dump(mode="json")
+        if "Jewel" in str(data.get("equipment_slot") or ""):
+            continue  # tree jewel sockets are not an item swap PoB2 can rank here
+        fit = {
+            "equipment_slot": data.get("equipment_slot"),
+            "full_dps_pct": data.get("full_dps_pct"),
+            "total_ehp_pct": data.get("total_ehp_pct"),
+            "verdict": (data.get("item_fit") or {}).get("verdict"),
+        }
+        entry["build_fit"] = fit
+        ranked.append({"tab": entry.get("tab"), "item_name": entry.get("item_name"),
+                       "base_type": entry.get("base_type"), **fit})
+    ranked.sort(
+        key=lambda r: (r.get("total_ehp_pct") or 0.0) + (r.get("full_dps_pct") or 0.0),
+        reverse=True,
+    )
+    result["build_slot"] = slot
+    result["best_for_build"] = ranked[: max(1, top)]
+    return result
+
+
+def poe2_public_stash(
+    account: str,
+    league: str = DEFAULT_LEAGUE,
+    slot: str | None = None,
+    max_items: int = 300,
+    top: int = 10,
+) -> dict[str, Any]:
+    """Read any account's public stash tabs (no login); slot ranks items for a PoB2 build."""
+    return common._safe_tool_call(
+        lambda: execute_public_stash(
+            account, league=league, max_items=max_items, slot=slot, top=top
+        )
     )
 
 

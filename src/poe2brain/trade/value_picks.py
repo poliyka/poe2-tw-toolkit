@@ -23,12 +23,13 @@ from pydantic import Field
 
 from poe2brain.config import (
     DEFAULT_LEAGUE,
-    GGG_TRADE2_WEB_BASE_URL,
     GameRealm,
     get_cache_dir,
     get_game_realm,
+    get_trade2_web_base_url,
     normalize_league_name,
     trade_league,
+    tw_trade_league,
 )
 from poe2brain.http import TradeRateLimited
 from poe2brain.models.builds import SlotStatWeights
@@ -2068,7 +2069,7 @@ def _build_narrowed_buy_url(
     trade_category: str | None,
     pinpoint_filters: Sequence[dict[str, Any]],
     base_query: Mapping[str, Any] | None = None,
-    web_base_url: str = GGG_TRADE2_WEB_BASE_URL,
+    web_base_url: str | None = None,
     bundle: EE2Bundle | None = None,
 ) -> str:
     """Construct an account-pinned `?q=` Trade2 narrowed seller search URL.
@@ -2173,11 +2174,16 @@ def _fallback_affix_pins(
 
 
 def _trade2_query_url(
-    payload: Mapping[str, Any], *, league: str, web_base_url: str = GGG_TRADE2_WEB_BASE_URL
+    payload: Mapping[str, Any], *, league: str, web_base_url: str | None = None
 ) -> str:
-    encoded_league = quote(normalize_league_name(league), safe="")
+    if get_game_realm() == GameRealm.TW:
+        market_league = tw_trade_league(league)
+    else:
+        market_league = normalize_league_name(league)
+    encoded_league = quote(market_league, safe="")
     compact_q = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    return f"{web_base_url.rstrip('/')}/{encoded_league}?q={quote(compact_q, safe='')}"
+    base = web_base_url or get_trade2_web_base_url()
+    return f"{base.rstrip('/')}/{encoded_league}?q={quote(compact_q, safe='')}"
 
 
 def _add_exact_stat_pin(stat_id: str, value: float, payload: dict[str, Any]) -> None:

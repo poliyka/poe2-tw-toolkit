@@ -98,6 +98,10 @@ class TradeListing(ListingRanking):
     ward: int | None = Field(default=None, exclude_if=lambda v: v is None)
     block_chance: float | None = Field(default=None, exclude_if=lambda v: v is None)
     spirit: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    # Set for pathofexile.tw (zh-TW) listings that were rewritten into English item text.
+    localized_item_name: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    localized_base_type: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    untranslated_mod_count: int | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def _infer_sale_type(self) -> TradeListing:

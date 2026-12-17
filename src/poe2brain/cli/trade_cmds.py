@@ -867,6 +867,13 @@ def trade_check_cmd(
     slot: Annotated[
         str | None, typer.Option("--slot", help="PoB2 slot to evaluate the swap.")
     ] = None,
+    realms: Annotated[
+        str | None,
+        typer.Option(
+            "--realms",
+            help="Compare live markets side by side: 'both' or e.g. 'tw,international'.",
+        ),
+    ] = None,
     json_output: JsonOpt = False,
 ) -> None:
     """Price an item and optionally compare it to a loaded build."""
@@ -882,9 +889,13 @@ def trade_check_cmd(
             roll_tolerance=roll_tolerance,
             securable_only=securable_only,
             slot=slot,
+            realms=realms,
         )
 
     def _render(data: dict[str, Any]) -> None:
+        if "realms" in data and "distribution" not in data:
+            _render_realm_prices(data)
+            return
         if swap := data.get("swap"):
             console.print(
                 f"{data['verdict']} | {swap['equipment_slot']} | "
@@ -928,6 +939,95 @@ def trade_check_cmd(
             console.print(f"  Trade URL: {data['trade_url']}")
         for w in data.get("fixer_warnings", []):
             console.print(f"  [yellow]Fixer Warning:[/yellow] {w}")
+
+    _run_cli(json_output, _compute, _render)
+
+
+def _render_realm_prices(data: dict[str, Any]) -> None:
+    console.print(f"[bold cyan]Price Check by realm ({data['league']})[/bold cyan]")
+    for name, row in data["realms"].items():
+        if row.get("error"):
+            console.print(f"  {name}: error — {row['error']}", markup=False)
+            continue
+        console.print(
+            f"  {name}: est {row.get('estimated_exalted')} Ex "
+            f"({row.get('estimated_divine')} Div) | median {row.get('median_exalted')} Ex | "
+            f"min {row.get('min_exalted')} Ex | {row.get('total_matches')} matches",
+            markup=False,
+        )
+        for listing in row.get("cheapest_listings", []):
+            console.print(f"      {listing['price']}", markup=False)
+        if row.get("trade_url"):
+            console.print(f"      {row['trade_url']}", markup=False)
+    comp = data.get("comparison") or {}
+    if comp.get("cheaper_realm"):
+        console.print(f"  Cheaper on {comp['cheaper_realm']} (x{comp.get('ratio')})")
+    console.print(f"  {data['currency_note']}", markup=False)
+
+
+@trade_app.command("public-stash")
+def trade_public_stash_cmd(
+    account: Annotated[
+        str, typer.Argument(help="PoE account name, e.g. 'Exile#1234' (any account).")
+    ],
+    league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
+    slot: Annotated[
+        str | None,
+        typer.Option("--slot", help="Loaded PoB2 build slot: rank stash items as upgrades."),
+    ] = None,
+    max_items: Annotated[
+        int, typer.Option("--max-items", help="Maximum items to fetch.")
+    ] = 300,
+    top: Annotated[int, typer.Option("--top", help="Upgrades to list with --slot.")] = 10,
+    json_output: JsonOpt = False,
+) -> None:
+    """List an account's public stash tabs from the trade index (no login needed)."""
+
+    def _compute() -> dict[str, Any]:
+        from poe2brain.mcp.trade_tools import execute_public_stash
+
+        return execute_public_stash(
+            account, league=league, max_items=max_items, slot=slot, top=top
+        )
+
+    def _render(data: dict[str, Any]) -> None:
+        console.print(
+            f"[bold cyan]Public stash — {data['account']} ({data['league']})[/bold cyan] "
+            f"{data['item_count']} items"
+            + (" (truncated)" if data.get("truncated") else "")
+        )
+        if data.get("hint"):
+            console.print(f"  {data['hint']}", markup=False)
+        for tab in data.get("tabs", []):
+            console.print(f"  [bold]{tab['name']}[/bold] ({len(tab['items'])})")
+            for it in tab["items"]:
+                name = " ".join(x for x in (it.get("item_name"), it.get("base_type")) if x)
+                local = it.get("localized_base_type")
+                price = (
+                    f"{it['price_amount']:g} {it['price_currency']}"
+                    if it.get("price_amount") is not None
+                    else "-"
+                )
+                fit = it.get("build_fit") or {}
+                fit_txt = (
+                    f" | {fit.get('equipment_slot')} DPS {fit.get('full_dps_pct') or 0:+.1f}% "
+                    f"EHP {fit.get('total_ehp_pct') or 0:+.1f}%"
+                    if fit.get("equipment_slot")
+                    else ""
+                )
+                console.print(
+                    f"    {name}" + (f" ({local})" if local else "") + f" | {price}{fit_txt}",
+                    markup=False,
+                )
+        if best := data.get("best_for_build"):
+            console.print(f"[bold]Best for {data['build_slot']}[/bold]")
+            for row in best:
+                console.print(
+                    f"  {row.get('item_name') or row.get('base_type')} -> "
+                    f"{row.get('equipment_slot')} | DPS {row.get('full_dps_pct') or 0:+.1f}% | "
+                    f"EHP {row.get('total_ehp_pct') or 0:+.1f}% | {row.get('verdict')}",
+                    markup=False,
+                )
 
     _run_cli(json_output, _compute, _render)
 

@@ -22,9 +22,11 @@ from poe2brain.config import (
     BUNDLED_DATA_DIR,
     CN_MARKET_URL,
     DEFAULT_LEAGUE,
-    GGG_TRADE2_WEB_BASE_URL,
+    GGG_TRADE2_EXCHANGE_WEB_BASE_URL,
     GameRealm,
     get_game_realm,
+    get_trade2_exchange_web_base_url,
+    get_trade2_web_base_url,
     trade_league,
 )
 from poe2brain.http import TRADE_SEARCH_INTERVAL, TradeRateLimited
@@ -55,8 +57,6 @@ from poe2brain.trade.trade2_client import (
     build_trade_url,
     summarize_price_check,
 )
-
-GGG_TRADE2_EXCHANGE_WEB_BASE_URL: str = "https://www.pathofexile.com/trade2/exchange/poe2"
 
 VALID_RARITY_OPTIONS: frozenset[str] = frozenset(
     {"normal", "magic", "rare", "unique", "uniquefoil", "nonunique"}
@@ -892,16 +892,21 @@ def build_prefilled_trade_url(
     web_base_url: str | None = None,
 ) -> str:
     """Build a stateless Trade2 web search URL using the official `?q=<json>` parameter."""
-    cn = get_game_realm() == GameRealm.CN
+    realm = get_game_realm()
+    cn = realm == GameRealm.CN
     if cn:
         trade2_query = dict(trade2_query, query=_cn_search_query(trade2_query["query"]))
+    elif realm == GameRealm.TW and isinstance(trade2_query.get("query"), Mapping):
+        from poe2brain.trade.tw_realm import localize_tw_query
+
+        trade2_query = dict(trade2_query, query=localize_tw_query(trade2_query["query"]))
     return _search_url(trade_league(league), trade2_query, cn, web_base_url)
 
 
 def _search_url(
     league: str, payload: Mapping[str, Any], cn: bool, web_base_url: str | None = None
 ) -> str:
-    base = web_base_url or (f"{CN_MARKET_URL}/search/poe2" if cn else GGG_TRADE2_WEB_BASE_URL)
+    base = web_base_url or (f"{CN_MARKET_URL}/search/poe2" if cn else get_trade2_web_base_url())
     compact = json.dumps(payload, separators=(",", ":"), ensure_ascii=not cn)
     return f"{base.rstrip('/')}/{quote(league, safe='')}?q={quote(compact, safe='')}"
 
@@ -916,7 +921,7 @@ def build_exchange_trade_url(
     """Build a PoE2 Trade2 bulk exchange URL (short `query_id` or stateless `?q=`)."""
     cn = get_game_realm() == GameRealm.CN
     web_base_url = web_base_url or (
-        f"{CN_MARKET_URL}/exchange/poe2" if cn else GGG_TRADE2_EXCHANGE_WEB_BASE_URL
+        f"{CN_MARKET_URL}/exchange/poe2" if cn else get_trade2_exchange_web_base_url()
     )
     enc_league = quote(trade_league(league), safe="")
     base = f"{web_base_url.rstrip('/')}/{enc_league}"
@@ -1489,7 +1494,7 @@ def is_valid_trade2_url(url: str) -> bool:
         return False
     if ".." in path.split("/"):
         return False
-    if host == "www.pathofexile.com":
+    if host in ("www.pathofexile.com", "pathofexile.tw", "www.pathofexile.tw"):
         return path.startswith(("/trade2/search/poe2", "/trade2/exchange/poe2"))
     if host == "poe.game.qq.com":
         return path == "/trade2" or path.startswith("/trade2/")

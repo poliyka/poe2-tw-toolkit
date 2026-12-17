@@ -66,6 +66,7 @@ TOOL_MODULES = {
     "poe2_scan_arbitrage": "trade",
     "poe2_parse_item": "trade",
     "poe2_price_check": "trade",
+    "poe2_public_stash": "trade",
     "poe2_find_upgrades": "trade",
     "poe2_plan_upgrades": "trade",
     "poe2_triage_dump": "trade",

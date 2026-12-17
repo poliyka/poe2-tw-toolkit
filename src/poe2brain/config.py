@@ -78,6 +78,7 @@ def get_gamedata_patch(db_path: Path | None = None) -> str:
 DEFAULT_PATCH: str = "1.0.0"
 CURRENT_LEAGUE = "Conquerors of Wraeclast"
 CN_LEAGUE = "瓦尔克拉斯征服者"
+TW_LEAGUE = "瓦爾克拉斯征服者"
 DEFAULT_LEAGUE: str = os.environ.get("POE2BRAIN_LEAGUE", CURRENT_LEAGUE)
 POE2_PATCH: str = get_gamedata_patch()
 
@@ -145,6 +146,17 @@ GGG_API_BASE_URL: str = "https://api.pathofexile.com"
 
 GGG_TRADE2_BASE_URL: str = "https://www.pathofexile.com/api/trade2"
 GGG_TRADE2_WEB_BASE_URL: str = "https://www.pathofexile.com/trade2/search/poe2"
+GGG_TRADE2_EXCHANGE_WEB_BASE_URL: str = "https://www.pathofexile.com/trade2/exchange/poe2"
+# Taiwan realm (流亡黯道 台服, operated by Hotcool on GGG's platform). Same trade2 API and stat IDs
+# as the international realm, but separate accounts, economy and zh-TW league names / item text.
+TW_SITE_URL: str = "https://pathofexile.tw"
+TW_TRADE2_BASE_URL: str = f"{TW_SITE_URL}/api/trade2"
+TW_TRADE2_WEB_BASE_URL: str = f"{TW_SITE_URL}/trade2/search/poe2"
+TW_TRADE2_EXCHANGE_WEB_BASE_URL: str = f"{TW_SITE_URL}/trade2/exchange/poe2"
+TW_MARKET_URL: str = f"{TW_SITE_URL}/trade2"
+GGG_SITE_HOSTS: frozenset[str] = frozenset(
+    {"pathofexile.com", "www.pathofexile.com", "pathofexile.tw", "www.pathofexile.tw"}
+)
 POE2SCOUT_API_BASE_URL: str = "https://api.poe2scout.com"
 POENINJA_POE2_BASE_URL: str = "https://poe.ninja/poe2/api"
 DEFAULT_BUILD_INDEX_MANIFEST_URL: str = (
@@ -216,6 +228,7 @@ def get_cache_dir() -> Path:
 class GameRealm(StrEnum):
     INTERNATIONAL = "international"
     CN = "cn"
+    TW = "tw"
 
 
 realm_override: ContextVar[GameRealm | None] = ContextVar("realm_override", default=None)
@@ -244,8 +257,54 @@ def get_game_realm() -> GameRealm | None:
         return None
 
 
+_TW_LEAGUES: dict[str, str] = {
+    CURRENT_LEAGUE: TW_LEAGUE,
+    f"HC {CURRENT_LEAGUE}": f"專家模式 {TW_LEAGUE}",
+    "Standard": "標準模式",
+    "Hardcore": "專家模式",
+}
+_CJK_RE = re.compile(r"[㐀-鿿]")
+
+
+def tw_trade_league(league: str | None) -> str:
+    """Map an English/shorthand league to its Taiwan (pathofexile.tw) trade league id.
+
+    Taiwan league ids are Traditional Chinese (e.g. `瓦爾克拉斯征服者`, `專家模式`). Names that are
+    already Taiwan ids pass through, as do unknown Chinese names (future leagues).
+    """
+    raw = re.sub(r"\s+", " ", (league or "").strip())
+    if raw in _TW_LEAGUES.values():
+        return raw
+    normalized = normalize_league_name(raw or None, base=CURRENT_LEAGUE)
+    if normalized in _TW_LEAGUES:
+        return _TW_LEAGUES[normalized]
+    if _CJK_RE.search(raw):
+        return raw
+    raise ValueError(f"台服市集沒有賽季 {league!r}，可選 {'、'.join(_TW_LEAGUES.values())}")
+
+
+def get_trade2_base_url(realm: GameRealm | None = None) -> str:
+    eff = realm if realm is not None else get_game_realm()
+    return TW_TRADE2_BASE_URL if eff == GameRealm.TW else GGG_TRADE2_BASE_URL
+
+
+def get_trade2_web_base_url(realm: GameRealm | None = None) -> str:
+    eff = realm if realm is not None else get_game_realm()
+    return TW_TRADE2_WEB_BASE_URL if eff == GameRealm.TW else GGG_TRADE2_WEB_BASE_URL
+
+
+def get_trade2_exchange_web_base_url(realm: GameRealm | None = None) -> str:
+    eff = realm if realm is not None else get_game_realm()
+    if eff == GameRealm.TW:
+        return TW_TRADE2_EXCHANGE_WEB_BASE_URL
+    return GGG_TRADE2_EXCHANGE_WEB_BASE_URL
+
+
 def trade_league(league: str) -> str:
-    if get_game_realm() != GameRealm.CN:
+    realm = get_game_realm()
+    if realm == GameRealm.TW:
+        return tw_trade_league(league)
+    if realm != GameRealm.CN:
         return normalize_league_name(league)
     normalized = normalize_league_name(league, base=CURRENT_LEAGUE)
     leagues = {
@@ -313,8 +372,11 @@ def get_preferred_language() -> LanguageCode:
             return normalize_language_code(raw)
     except (FileNotFoundError, ValueError):
         pass
-    if get_game_realm() == GameRealm.CN:
+    realm = get_game_realm()
+    if realm == GameRealm.CN:
         return "zh-CN"
+    if realm == GameRealm.TW:
+        return "zh-TW"
     return "en"
 
 
