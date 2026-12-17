@@ -1,5 +1,67 @@
 # Changelog
 
+## [0.9.0-tw.1](https://github.com/poliyka/poe2-tw-toolkit/compare/da01c71...v0.9.0-tw.1) - 2026-12-17
+
+First release of **poe2-tw-toolkit**, a modified fork based on poe2brain by lifan-builds
+(https://github.com/lifan-builds/poe2brain). It is built on upstream `main` at
+[`da01c71`](https://github.com/lifan-builds/poe2brain/commit/da01c71), which includes the
+upstream changes made after v0.9.0 (#40–#44).
+
+### Added
+
+- **Taiwan realm (台服, `pathofexile.tw`)**
+  - `poe2 init tw` (`poe2_init("tw")`) selects the realm and defaults output to Traditional
+    Chinese.
+  - Trade2 search, fetch and exchange requests, prefilled links and web URLs go to
+    `pathofexile.tw`.
+  - League names map between English and zh-TW ids, e.g. Conquerors of Wraeclast ↔
+    瓦爾克拉斯征服者.
+  - Base types and unique names in queries are localized to zh-TW. Names the Taiwan index would
+    reject are dropped.
+  - `pathofexile.tw` is rate limited as a GGG host and never routed through CN mirrors.
+- **zh-TW listing translation**
+  - Taiwan listings are rewritten into English item JSON, matched by each mod's trade stat id
+    and each property's and requirement's type id. PoB2 and the English mod matchers can
+    therefore evaluate Taiwan listings, including in `trade upgrades`.
+  - `TradeListing` gains `localized_item_name`, `localized_base_type` and
+    `untranslated_mod_count`.
+  - Chinese item names pasted while on the international realm are translated to English before
+    searching.
+- **Side-by-side Taiwan and international price checks**
+  - Use `poe2 trade check --realms both` (or `--realms tw,international`), or `realms` on
+    `poe2_price_check`.
+  - Each market is priced with its own client and league. A failure in one realm does not
+    block the other.
+  - The result reports the cheaper realm and the price ratio.
+- **Public stash lookup for any account**
+  - Use `poe2 trade public-stash "<Account#1234>"`, or the new MCP tool `poe2_public_stash`.
+  - It reads an account's public stash tabs from the Trade2 index, without login or
+    `POESESSID`. GGG's API has no PoE2 stash endpoint.
+  - Items are grouped by tab, with English PoB2 item text and asking prices.
+  - Results above the 100-id search cap are split by item category.
+  - `--slot <pob_slot>` ranks equippable items as upgrades for a loaded build, using PoB2 DPS
+    and EHP deltas.
+- **Agent skill `poe2db-character-import`**
+  (`.agents/skills/poe2db-character-import/SKILL.md`)
+  - Imports a player's own Taiwan or international character through poe2db.tw. The player
+    signs in themselves; the agent syncs the character, reads its PoB code and loads it into a
+    PoB2 slot.
+
+### Changed
+
+- The full MCP profile now exposes 65 tools (was 64), and the CLI has 147 commands (was 146).
+- The README files carry a modified-fork notice. The upstream attribution required by
+  [ATTRIBUTION.md](ATTRIBUTION.md) is kept.
+
+### Known limitations
+
+- Unique-item effects without a trade stat id stay in zh-TW. They are counted in
+  `untranslated_mod_count`.
+- Public stash lookup only sees items in public, priced stash tabs.
+- Weapons of a different type than the build's main skill can show a -100% DPS change in
+  `public-stash --slot`.
+- Cross-realm price comparisons convert both markets with international currency rates.
+
 ## [0.9.0](https://github.com/lifan-builds/poe2brain/compare/v0.8.0...v0.9.0) - 2026-12-16
 
 - **Trade2 shopping carts and reliable buy links (#33, #26)** — `poe2 trade picks --verify-pins` marks a link verified only when Trade2 returns the intended listing as the sole exact match (`pinned_match_count == 1`). With `--from-build`, `--joint-cart` tests multi-slot upgrades together in PoB2, tries alternatives and warns about unsafe equip orders. Use `--max-req-level` and base or mod exclusions to avoid unusable gear. Rare jewels use whole-word scoring, and `--socket-budget` ranks affordable Runes and Soul Cores for Alva’s exchange. Fixed rare names causing HTTP 400 (“加载搜索失败”), removed the hardcoded `sale_type` that hid Instant Buyout listings and restored affix filters on CN and international upgrade links.
