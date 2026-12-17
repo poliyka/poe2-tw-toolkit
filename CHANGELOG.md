@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.9.0-tw.2](https://github.com/poliyka/poe2-tw-toolkit/compare/v0.9.0-tw.1...v0.9.0-tw.2) - 2026-12-17
+
+### 新增
+
+- **Agent skill `solvedexile-tree`**（`.agents/skills/solvedexile-tree/SKILL.md`，#2）
+  - 把玩家的 PoB build 匯入 Solved Exile 網頁版 build planner（`app.solvedexile.com/poe2`）。
+    一律用「新增配置」，不覆蓋玩家現有的配置。
+  - 先用 poe2brain 算出建議天賦，再到網站天賦樹上搜尋並實際點出節點，網站會自動配好路徑。
+  - 點完後用疊加層標出改動：新增的天賦畫**綠框**，移除的畫**紅色虛線框**，附編號、繁中名稱與圖例。
+    框的位置跟著網站的天賦樹鏡頭更新，平移或縮放時會跟著節點走；只存在於玩家自己的分頁，
+    重新整理就會消失（`scripts/diff_overlay.js`）。
+  - 回報每個節點的名稱、效果與點數，以及 DPS、生命、EHP 的前後數值。
+  - 使用瀏覽器、登入、捨棄未儲存的編輯、儲存到雲端或取代配置之前，都會先徵得玩家同意。
+
+### 已知限制
+
+- 畫框與點節點依賴 Solved Exile 網頁內部的 `__seTreeDebug` 函式和頁面結構。網站改版時，這些步驟
+  可能需要調整。
+- 比對新增／移除時，只看網站天賦樹上找得到的節點；畫面上沒顯示的昇華節點不列入。
+
 ## [0.9.0-tw.1](https://github.com/poliyka/poe2-tw-toolkit/compare/da01c71...v0.9.0-tw.1) - 2026-12-17
 
 **poe2-tw-toolkit** 的第一個版本。本專案是修改版分支，Based on poe2brain by lifan-builds
