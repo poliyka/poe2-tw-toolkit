@@ -59,7 +59,7 @@
     if (!c || !c.isConnected) { layer.style.display = "none"; state.raf = requestAnimationFrame(tick); return; }
     const host = c.parentElement.getBoundingClientRect();   // 天賦樹可見區域
     const r = c.getBoundingClientRect();
-    const k = r.width / c.width;                             // canvas 像素 → CSS 像素
+    const k = (r.width * (window.devicePixelRatio || 1)) / c.width; // getNodeTarget 的座標是 CSS 像素；用 devicePixelRatio 抵銷瀏覽器縮放
     Object.assign(layer.style, { display: "block", left: `${host.left}px`, top: `${host.top}px`, width: `${host.width}px`, height: `${host.height}px` });
     state.missing = [];
     for (const it of items) {

@@ -116,8 +116,10 @@ EHP 從 1,531 升到 1,679。
 4. **注入疊加層。** 用 `page.evaluate` 執行 `scripts/diff_overlay.js`，參數是
    `{ added: [{id, label}], removed: [{id, label}] }`。
    - 腳本會加上一個 `<style id="p2b-diff-style">`，在天賦樹上方建立 `pointer-events: none` 的圖層，
-     每一幀用 `getNodeTarget(id)` 的 `x`、`y`（canvas 像素）× `rect.width / canvas.width` 換算位置，
-     所以玩家平移或縮放時，框會跟著節點走。
+     每一幀用 `getNodeTarget(id)` 的 `x`、`y` 換算位置，所以玩家平移或縮放時，框會跟著節點走。
+   - `getNodeTarget` 回傳的是 **CSS 像素**，不是 canvas 像素。換算係數要用
+     `rect.width × devicePixelRatio / canvas.width`；瀏覽器縮放不是 100%（例如 125%）時，
+     少乘 `devicePixelRatio` 框就會偏離節點。
    - 再執行一次會先清掉舊的疊加層。
 5. **把畫面移到改動的地方並放大。** 把滑鼠移到這些節點的中心，用 `page.mouse.wheel(0, -300)` 放大幾次，
    直到框夠大、標籤不重疊。
