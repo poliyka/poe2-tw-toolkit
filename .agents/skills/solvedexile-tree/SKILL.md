@@ -96,12 +96,39 @@ canvas 上的位置，再用滑鼠點下去。
 **範例**（Lv60 潛伏者，毒蛇噬咬）：點「思維脈輪」用掉 5 點（77→82）。DPS 從 2,267 升到 2,500，
 EHP 從 1,531 升到 1,679。
 
-## 6. 給玩家看結果
+## 6. 用綠框／紅框標出改了哪些天賦（必做）
 
-- 打開「歷史」分頁，「與原始配置的差異」會列出 DPS、生命、EHP 的變化，以及已分配的天賦。
-- 需要截圖時，用 `canvas.toDataURL('image/png')` 存天賦樹的畫面。這個網站的整頁截圖常因為一直在
-  重繪而逾時。
-- 回報時列出每個節點用了幾點，以及前後數值。
+點完之後，一定要讓玩家清楚看到改了哪些節點：**新增的用綠框，移除的用紅框（虛線）**，每個框上標
+編號與繁中名稱，左下角放圖例（新增 N 個／移除 N 個）。框是畫在玩家自己分頁上的一層疊加，不會改到
+網站本身；重新整理頁面就會消失。
+
+1. **點之前先記下原始配置。** 讀天賦樹元件的 `allocatedNodeIds`：從 `[role=tabpanel] canvas`
+   往上找到帶 `__reactFiber` 的元素，沿 fiber 的 `return` 往上，找到 `memoizedProps` 有
+   `cameraRef` 與 `allocatedNodeIds` 的元件（目前在第 4 層）。
+   - 如果已經點完才想到，可以改用匯入的 PoB XML 中 `<Spec nodes="...">` 當原始配置。
+2. **算差異。**
+   - 新增 = 現在有、原始沒有；移除 = 原始有、現在沒有。
+   - 只比對網站天賦樹上找得到的節點：`window.__seTreeDebug.getNodeTarget(id)` 回傳 `null` 的
+     （例如目前畫面沒顯示的昇華節點）要排除，否則會誤判成「移除」。
+3. **取得每個節點的名稱與效果。** `getNodeTarget(id)` 會回傳 `name`、`type`、`stats`（英文）。
+   繁中名稱用 `poe2 translate "<英文名>" --to zh-TW`，或 `poe2 pob tree --mode search --path-to <id>
+   --lang zh-TW`。屬性節點看元件 props 的 `attributeOverrides[id]`（Str／Dex／Int）。
+4. **注入疊加層。** 用 `page.evaluate` 執行 `scripts/diff_overlay.js`，參數是
+   `{ added: [{id, label}], removed: [{id, label}] }`。
+   - 腳本會加上一個 `<style id="p2b-diff-style">`，在天賦樹上方建立 `pointer-events: none` 的圖層，
+     每一幀用 `getNodeTarget(id)` 的 `x`、`y`（canvas 像素）× `rect.width / canvas.width` 換算位置，
+     所以玩家平移或縮放時，框會跟著節點走。
+   - 再執行一次會先清掉舊的疊加層。
+5. **把畫面移到改動的地方並放大。** 把滑鼠移到這些節點的中心，用 `page.mouse.wheel(0, -300)` 放大幾次，
+   直到框夠大、標籤不重疊。
+6. **截圖給玩家。** 疊加層是 DOM，`canvas.toDataURL` 拍不到，要用整頁截圖（`page.screenshot`）。
+   截圖逾時就再試一次。
+
+## 7. 回報結果
+
+- 用表格列出每個節點：編號、繁中／英文名稱、類型、效果；再列出點數、DPS、生命、EHP 的前後數值。
+  「歷史」分頁的「與原始配置的差異」可以拿來核對。
+- 說明沒點完的點數，以及為什麼。
 - 要改回去，按「歷史」分頁裡的「復原」。
 - 要不要按「儲存」（`button[aria-label="儲存配置"]`）存進雲端，先問玩家。
 
