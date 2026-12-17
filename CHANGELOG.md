@@ -1,5 +1,56 @@
 # Changelog
 
+## [0.9.0-tw.1](https://github.com/poliyka/poe2-tw-toolkit/compare/da01c71...v0.9.0-tw.1) - 2026-12-17
+
+**poe2-tw-toolkit** 的第一個版本。本專案是修改版分支，Based on poe2brain by lifan-builds
+(https://github.com/lifan-builds/poe2brain)，以上游 `main` 的
+[`da01c71`](https://github.com/lifan-builds/poe2brain/commit/da01c71) 為基礎，包含上游在
+v0.9.0 之後的更新（#40–#44）。
+
+### 新增
+
+- **台服支援（`pathofexile.tw`）**
+  - 用 `poe2 init tw`（`poe2_init("tw")`）切換到台服，輸出預設為繁體中文。
+  - Trade2 搜尋、取得物品、通貨兌換、預填連結與網頁網址都改用 `pathofexile.tw`。
+  - 聯盟名稱會在英文與台服 ID 之間自動對應，例如 Conquerors of Wraeclast ↔ 瓦爾克拉斯征服者。
+  - 查詢中的底材與傳奇名稱會轉成繁中；台服索引不接受的名稱會略過。
+  - `pathofexile.tw` 與 GGG 官方站點共用速率限制，且不走國服鏡像。
+- **台服掛單繁中轉英文**
+  - 依每條詞綴的交易屬性 ID，以及物品屬性和需求的類型 ID，把台服掛單轉成英文物品資料。
+    PoB2 和英文詞綴比對因此能評估台服掛單，`trade upgrades` 也能用。
+  - `TradeListing` 新增 `localized_item_name`、`localized_base_type` 與
+    `untranslated_mod_count` 欄位。
+  - 在國際服貼上中文物品名稱時，會先轉成英文再搜尋。
+- **台服與國際服同時查價**
+  - 使用 `poe2 trade check --realms both`（或 `--realms tw,international`），也可以在
+    `poe2_price_check` 傳入 `realms`。
+  - 兩邊各用自己的客戶端與聯盟查價；一邊失敗不影響另一邊。
+  - 結果會標出哪一邊比較便宜，以及價差倍數。
+- **讀取任何帳號的公開倉庫**
+  - 使用 `poe2 trade public-stash "<帳號#1234>"`，或新的 MCP 工具 `poe2_public_stash`。
+  - 透過 Trade2 索引讀取公開倉庫頁，不需要登入，也不需要 `POESESSID`。GGG 官方 API
+    沒有 PoE2 倉庫端點。
+  - 物品依倉庫頁分組，附英文 PoB2 物品文字與標價。
+  - 超過搜尋上限 100 筆時，會自動依物品分類分批查詢。
+  - 加上 `--slot <pob_slot>`，會用 PoB2 的 DPS 與 EHP 變化，把可裝備的物品依已載入的 build
+    排出提升幅度。
+- **Agent skill `poe2db-character-import`**
+  （`.agents/skills/poe2db-character-import/SKILL.md`）
+  - 透過 poe2db.tw 匯入玩家自己的台服或國際服角色。玩家自行登入後，agent 會同步角色、
+    讀取 PoB code，再載入 PoB2。
+
+### 變更
+
+- 完整 MCP 設定檔的工具從 64 個增為 65 個，CLI 指令從 146 個增為 147 個。
+- README 加上修改版分支聲明，並保留 [ATTRIBUTION.md](ATTRIBUTION.md) 要求的原作者署名。
+
+### 已知限制
+
+- 沒有交易屬性 ID 的傳奇效果會保留繁中原文，並計入 `untranslated_mod_count`。
+- 公開倉庫查詢只看得到公開且有標價的倉庫頁。
+- 和 build 主技能不同類型的武器，在 `public-stash --slot` 中可能顯示 DPS -100%。
+- 跨服比價時，兩邊都用國際服匯率換算。
+
 ## [0.9.0](https://github.com/lifan-builds/poe2brain/compare/v0.8.0...v0.9.0) - 2026-12-16
 
 - **Trade2 shopping carts and reliable buy links (#33, #26)** — `poe2 trade picks --verify-pins` marks a link verified only when Trade2 returns the intended listing as the sole exact match (`pinned_match_count == 1`). With `--from-build`, `--joint-cart` tests multi-slot upgrades together in PoB2, tries alternatives and warns about unsafe equip orders. Use `--max-req-level` and base or mod exclusions to avoid unusable gear. Rare jewels use whole-word scoring, and `--socket-budget` ranks affordable Runes and Soul Cores for Alva’s exchange. Fixed rare names causing HTTP 400 (“加载搜索失败”), removed the hardcoded `sale_type` that hid Instant Buyout listings and restored affix filters on CN and international upgrade links.
